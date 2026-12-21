@@ -41,25 +41,25 @@ contract AccessControlTest is EscrowTestBase {
     function test_MarkFundsAsReceivedAdmin_RevertsIfNotAdmin() public {
         vm.prank(randomAddress);
         vm.expectRevert("Sender is not an authorized admin account");
-        escrow.markFundsAsReceivedAdmin(USDC, address(userWallet), 0);
+        escrow.markFundsAsReceivedAdmin(USDC, user, 0);
     }
 
     function test_FreezeEscrow_RevertsIfNotAdmin() public {
         vm.prank(randomAddress);
         vm.expectRevert("Sender is not an authorized admin account");
-        escrow.freezeEscrow(USDC, address(userWallet), 0);
+        escrow.freezeEscrow(USDC, user, 0);
     }
 
     function test_DefrostEscrow_RevertsIfNotAdmin() public {
         vm.prank(randomAddress);
         vm.expectRevert("Sender is not an authorized admin account");
-        escrow.defrostEscrow(USDC, address(userWallet), 0);
+        escrow.defrostEscrow(USDC, user, 0);
     }
 
     function test_ReturnEscrow_RevertsIfNotAdmin() public {
         vm.prank(randomAddress);
         vm.expectRevert("Sender is not an authorized admin account");
-        escrow.returnEscrow(USDC, address(userWallet), 0);
+        escrow.returnEscrow(USDC, user, 0);
     }
 
     function test_WithdrawFees_RevertsIfNotAdmin() public {
@@ -79,13 +79,13 @@ contract AccessControlTest is EscrowTestBase {
     function test_ConfiscateBrokerSecurityDeposit_RevertsIfNotAdmin() public {
         vm.prank(randomAddress);
         vm.expectRevert("Sender is not an authorized admin account");
-        escrow.confiscateBrokerSecurityDeposit(address(brokerWallet));
+        escrow.confiscateBrokerSecurityDeposit(broker);
     }
 
     function test_FreezeBrokerSecurityDeposit_RevertsIfNotAdmin() public {
         vm.prank(randomAddress);
         vm.expectRevert("Sender is not an authorized admin account");
-        escrow.freezeBrokerSecurityDeposit(address(brokerWallet));
+        escrow.freezeBrokerSecurityDeposit(broker);
     }
 
     function test_SetConfigAddress_RevertsIfNotAdmin() public {
@@ -107,7 +107,7 @@ contract AccessControlTest is EscrowTestBase {
     function test_LinkOfferToEscrow_RevertsIfNotAuthorizedUser() public {
         vm.prank(randomAddress);
         vm.expectRevert("Sender is not an authorized user wallet");
-        escrow.linkOfferToEscrow(USDC, 0, address(brokerWallet), 0);
+        escrow.linkOfferToEscrow(USDC, 0, broker, 0);
     }
 
     function test_MarkFundsAsReceived_RevertsIfNotAuthorizedUser() public {
@@ -141,19 +141,19 @@ contract AccessControlTest is EscrowTestBase {
     function test_CreateOffer_RevertsIfNotAuthorizedBroker() public {
         vm.prank(randomAddress);
         vm.expectRevert("Sender is not an authorized broker wallet");
-        escrow.createOffer(USDC, address(userWallet), 0, 0);
+        escrow.createOffer(USDC, user, 0, 0);
     }
 
     function test_CreateOfferWithExpiration_RevertsIfNotAuthorizedBroker() public {
         vm.prank(randomAddress);
         vm.expectRevert("Sender is not an authorized broker wallet");
-        escrow.createOfferWithExpiration(USDC, address(userWallet), 0, 0, 1 hours);
+        escrow.createOfferWithExpiration(USDC, user, 0, 0, 1 hours);
     }
 
     function test_WithdrawEscrowAfterCompletion_RevertsIfNotAuthorizedBroker() public {
         vm.prank(randomAddress);
         vm.expectRevert("Sender is not an authorized broker wallet");
-        escrow.withdrawEscrowAfterCompletion(USDC, address(userWallet), 0);
+        escrow.withdrawEscrowAfterCompletion(USDC, user, 0);
     }
 
     function test_UpsertSecurityDeposit_RevertsIfNotAuthorizedBroker() public {

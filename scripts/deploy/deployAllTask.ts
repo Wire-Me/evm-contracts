@@ -4,7 +4,6 @@ import { deployEscrowConfig } from "./deployEscrowConfig";
 import { deployFxEscrowMulti } from "./deployFxEscrowMulti";
 import { deployProxyFxEscrowMulti } from "./deployProxyFxEscrowMulti";
 import { deployWalletConfig } from "./deployWalletConfig";
-import { deploySmartWalletMulti } from "./deploySmartWalletMulti";
 import { assertLocalNodeRunning } from "./assertLocalNodeRunning";
 import {
   STATE_FILE_NAME,
@@ -21,15 +20,14 @@ const DEFAULT_MINIMUM_BROKER_DEPOSIT_TOKENS = 500n;
 const DEFAULT_EXPIRATION_DURATION_FOR_NON_BROKERS_SECONDS = 48n * 60n * 60n; // 48 hours
 
 /// Bootstraps a network with the shared (non-per-user) contracts: EscrowConfig, FxEscrowMulti + its
-/// proxy, WalletConfig, and the SmartWalletMulti implementation. ProxySmartWalletMulti and
-/// per-currency ProxyFxEscrowMulti instances beyond the first are deployed separately, one per
-/// user/broker/token - not part of this bootstrap.
+/// proxy, and WalletConfig. Per-currency ProxyFxEscrowMulti instances beyond the first are
+/// deployed separately - not part of this bootstrap.
 ///
 /// Token addresses come from deployments.json (written by `deploy-tokens`), or from
 /// USDC_ERC20_ADDRESS / USDT_ERC20_ADDRESS if you want to override what's recorded. Deployed
 /// addresses are recorded back into deployments.json under the network's name.
 /// ADMIN_ADDRESS defaults to the deploying signer if unset.
-task("deploy-all", "Deploys EscrowConfig, FxEscrowMulti + proxy, WalletConfig, and SmartWalletMulti")
+task("deploy-all", "Deploys EscrowConfig, FxEscrowMulti + proxy, and WalletConfig")
   .setAction(async (_args, hre) => {
     await assertLocalNodeRunning(hre);
 
@@ -129,9 +127,6 @@ task("deploy-all", "Deploys EscrowConfig, FxEscrowMulti + proxy, WalletConfig, a
     });
     console.log(`WalletConfig:                 ${await walletConfig.getAddress()}`);
 
-    const smartWalletMultiImpl = await deploySmartWalletMulti(hre, signer);
-    console.log(`SmartWalletMulti (impl):      ${await smartWalletMultiImpl.getAddress()}`);
-
     recordDeployment(network, {
       chainId,
       tokens: { USDC: usdcErc20Address, USDT: usdtErc20Address },
@@ -140,15 +135,10 @@ task("deploy-all", "Deploys EscrowConfig, FxEscrowMulti + proxy, WalletConfig, a
         FxEscrowMulti: await fxEscrowMultiImpl.getAddress(),
         ProxyFxEscrowMulti: await escrowProxy.getAddress(),
         WalletConfig: await walletConfig.getAddress(),
-        SmartWalletMulti: await smartWalletMultiImpl.getAddress(),
       },
     });
 
     console.log(`\nRecorded in ${STATE_FILE_NAME} under "${network}".`);
-    console.log(
-      "Per-user/broker ProxySmartWalletMulti instances (deprecated layer, see README.md) are " +
-      "deployed separately via deployProxySmartWalletMulti, not part of this bootstrap.",
-    );
   });
 
 // The escrow has one broker deposit minimum for both tokens, so they must share decimals.

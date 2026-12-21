@@ -10,8 +10,7 @@ contract BrokerSecurityDepositAdminTest is EscrowTestBase {
     uint internal constant ESCROW_AMOUNT = 100 * 10 ** 6;
 
     function _deposit() internal {
-        vm.prank(admin);
-        brokerWallet.depositSecurityDeposit(USDC, DEPOSIT_AMOUNT);
+        _brokerDeposits(DEPOSIT_AMOUNT);
     }
 
     // -----------------
@@ -22,9 +21,9 @@ contract BrokerSecurityDepositAdminTest is EscrowTestBase {
         _deposit();
 
         vm.prank(admin);
-        escrow.confiscateBrokerSecurityDeposit(address(brokerWallet));
+        escrow.confiscateBrokerSecurityDeposit(broker);
 
-        EscrowStructs.BrokerDeposit memory deposit = escrow.getBrokerDeposit(address(brokerWallet));
+        EscrowStructs.BrokerDeposit memory deposit = escrow.getBrokerDeposit(broker);
         assertEq(deposit.amount, 0);
         assertEq(escrow.getPlatformFeeBalance(USDC), DEPOSIT_AMOUNT);
     }
@@ -32,7 +31,7 @@ contract BrokerSecurityDepositAdminTest is EscrowTestBase {
     function test_ConfiscateBrokerSecurityDeposit_RevertsIfNoDeposit() public {
         vm.prank(admin);
         vm.expectRevert("No security deposit to confiscate");
-        escrow.confiscateBrokerSecurityDeposit(address(brokerWallet));
+        escrow.confiscateBrokerSecurityDeposit(broker);
     }
 
     // -----------------
@@ -43,26 +42,26 @@ contract BrokerSecurityDepositAdminTest is EscrowTestBase {
         _deposit();
 
         vm.prank(admin);
-        escrow.freezeBrokerSecurityDeposit(address(brokerWallet));
+        escrow.freezeBrokerSecurityDeposit(broker);
 
-        assertTrue(escrow.isBrokerSecurityDepositFrozen(address(brokerWallet)));
+        assertTrue(escrow.isBrokerSecurityDepositFrozen(broker));
     }
 
     function test_FreezeBrokerSecurityDeposit_RevertsIfNoDeposit() public {
         vm.prank(admin);
         vm.expectRevert("Broker does not have a security deposit to freeze");
-        escrow.freezeBrokerSecurityDeposit(address(brokerWallet));
+        escrow.freezeBrokerSecurityDeposit(broker);
     }
 
     function test_WithdrawSecurityDeposit_RevertsIfFrozen() public {
         _deposit();
 
-        vm.startPrank(admin);
-        escrow.freezeBrokerSecurityDeposit(address(brokerWallet));
+        vm.prank(admin);
+        escrow.freezeBrokerSecurityDeposit(broker);
 
+        vm.prank(broker);
         vm.expectRevert("Broker's security deposit is currently frozen");
-        brokerWallet.withdrawSecurityDeposit();
-        vm.stopPrank();
+        escrow.withdrawSecurityDeposit();
     }
 
     // -----------------
@@ -72,36 +71,31 @@ contract BrokerSecurityDepositAdminTest is EscrowTestBase {
     function test_CanWithdrawSecurityDeposit_FalseWithin48HoursOfLastOffer() public {
         _deposit();
 
-        vm.startPrank(admin);
-        userWallet.transferFundsAndCreateEscrow(USDC, ESCROW_AMOUNT);
-        brokerWallet.createOffer(USDC, address(userWallet), 0, 0);
-        vm.stopPrank();
+        _userCreatesEscrow(ESCROW_AMOUNT);
+        _brokerOffers(0);
 
-        assertFalse(escrow.canWithdrawSecurityDeposit(address(brokerWallet)));
+        assertFalse(escrow.canWithdrawSecurityDeposit(broker));
     }
 
     function test_CanWithdrawSecurityDeposit_TrueAfter48HoursOfLastOffer() public {
         _deposit();
 
-        vm.startPrank(admin);
-        userWallet.transferFundsAndCreateEscrow(USDC, ESCROW_AMOUNT);
-        brokerWallet.createOffer(USDC, address(userWallet), 0, 0);
-        vm.stopPrank();
+        _userCreatesEscrow(ESCROW_AMOUNT);
+        _brokerOffers(0);
 
         vm.warp(block.timestamp + 48 hours + 1);
 
-        assertTrue(escrow.canWithdrawSecurityDeposit(address(brokerWallet)));
+        assertTrue(escrow.canWithdrawSecurityDeposit(broker));
     }
 
     function test_WithdrawSecurityDeposit_RevertsWithin48HoursOfLastOffer() public {
         _deposit();
 
-        vm.startPrank(admin);
-        userWallet.transferFundsAndCreateEscrow(USDC, ESCROW_AMOUNT);
-        brokerWallet.createOffer(USDC, address(userWallet), 0, 0);
+        _userCreatesEscrow(ESCROW_AMOUNT);
+        _brokerOffers(0);
 
+        vm.prank(broker);
         vm.expectRevert("Cannot withdraw security deposit yet");
-        brokerWallet.withdrawSecurityDeposit();
-        vm.stopPrank();
+        escrow.withdrawSecurityDeposit();
     }
 }

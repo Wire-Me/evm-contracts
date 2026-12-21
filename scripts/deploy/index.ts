@@ -9,11 +9,6 @@ export type { DeployProxyFxEscrowMultiParams } from "./deployProxyFxEscrowMulti"
 export { deployWalletConfig } from "./deployWalletConfig";
 export type { DeployWalletConfigParams } from "./deployWalletConfig";
 
-export { deploySmartWalletMulti } from "./deploySmartWalletMulti";
-
-export { deployProxySmartWalletMulti } from "./deployProxySmartWalletMulti";
-export type { DeployProxySmartWalletMultiParams } from "./deployProxySmartWalletMulti";
-
 export { deployTestStablecoin } from "./deployTestStablecoin";
 export type { DeployTestStablecoinParams } from "./deployTestStablecoin";
 

@@ -3,21 +3,19 @@ pragma solidity ^0.8.30;
 
 import "./helpers/EscrowTestBase.sol";
 
-contract SmartWalletEscrowTest is EscrowTestBase {
+/// @notice The happy path of the calls a seller and a broker make themselves: createEscrow,
+/// createOffer, createOfferWithExpiration, linkOfferToEscrow, markFundsAsReceived and the broker
+/// security deposit. EscrowLifecycle.t.sol picks up everything downstream of these.
+contract EscrowHappyPathTest is EscrowTestBase {
 
     function test_CreateEscrow_WithERC20() public {
 
         uint amount = 100 * oneToken;
 
-        vm.startPrank(admin);
-
-        // Approve escrow from wallet
-        userWallet.transferFundsAndCreateEscrow(USDC, amount);
-
-        vm.stopPrank();
+        _userCreatesEscrow(amount);
 
         // Verify escrow exists
-        EscrowStructs.FXEscrow memory escrowData = escrow.getEscrow(USDC, address(userWallet), 0);
+        EscrowStructs.FXEscrow memory escrowData = escrow.getEscrow(USDC, user, 0);
 
         assertEq(escrowData.amount, amount);
         assertEq(escrowData.token, USDC);
@@ -26,152 +24,126 @@ contract SmartWalletEscrowTest is EscrowTestBase {
 
         // Ensure funds moved to escrow contract
         assertEq(usdc.balanceOf(address(escrow)), amount);
-        assertEq(usdc.balanceOf(address(userWallet)), 900 * oneToken);
+        assertEq(usdc.balanceOf(user), 900 * oneToken);
     }
 
     function test_CreateOffer_WithERC20() public {
-
-        vm.startPrank(admin);
 
         // -----------------
         // Create the Transaction
         // -----------------
 
         uint amount = 100 * oneToken;
-        userWallet.transferFundsAndCreateEscrow(USDC, amount);
+        _userCreatesEscrow(amount);
 
-        // Approve escrow from wallet
-        brokerWallet.createOffer(USDC, address(userWallet), 0, 0);
-
-        vm.stopPrank();
+        _brokerOffers(0);
 
         // Verify off exists
-        EscrowStructs.FXEscrowOffer memory offerData = escrow.getOffer(USDC, address(brokerWallet), 0);
+        EscrowStructs.FXEscrowOffer memory offerData = escrow.getOffer(USDC, broker, 0);
 
         assertEq(offerData.feeBasisPoints, 0);
         assertTrue(offerData.createdAt > 0);
-        assertEq(offerData.escrowAccount, address(userWallet));
+        assertEq(offerData.escrowAccount, user);
         assertEq(offerData.escrowIndex, 0);
     }
 
     function test_CreateOfferWithExpiration_UsesCustomDuration() public {
-        vm.startPrank(admin);
-
         uint amount = 100 * oneToken;
-        userWallet.transferFundsAndCreateEscrow(USDC, amount);
+        _userCreatesEscrow(amount);
 
         uint256 customDuration = 3 hours;
-        brokerWallet.createOfferWithExpiration(USDC, address(userWallet), 0, 0, customDuration);
+        vm.prank(broker);
+        escrow.createOfferWithExpiration(USDC, user, 0, 0, customDuration);
 
-        userWallet.linkOfferToEscrow(USDC, 0, address(brokerWallet), 0);
+        _userLinksOffer();
 
         uint256 expectedTimestamp = block.timestamp + customDuration;
-        userWallet.markFundsAsReceived(USDC, 0);
+        _userMarksFundsReceived();
 
-        vm.stopPrank();
-
-        EscrowStructs.FXEscrow memory escrowData = escrow.getEscrow(USDC, address(userWallet), 0);
+        EscrowStructs.FXEscrow memory escrowData = escrow.getEscrow(USDC, user, 0);
         assertEq(escrowData.expirationTimestamp, expectedTimestamp);
     }
 
     function test_CreateOfferWithExpiration_RevertsAboveMaxDuration() public {
-        vm.startPrank(admin);
-
         uint amount = 100 * oneToken;
-        userWallet.transferFundsAndCreateEscrow(USDC, amount);
+        _userCreatesEscrow(amount);
 
         uint256 tooLong = escrow.MAX_OFFER_EXPIRATION_DURATION() + 1;
 
+        vm.prank(broker);
         vm.expectRevert("Expiration duration exceeds maximum allowed");
-        brokerWallet.createOfferWithExpiration(USDC, address(userWallet), 0, 0, tooLong);
-
-        vm.stopPrank();
+        escrow.createOfferWithExpiration(USDC, user, 0, 0, tooLong);
     }
 
     function test_CreateOffer_WithoutExpiration_FallsBackToBrokerDepositLogic() public {
-        vm.startPrank(admin);
-
         uint amount = 100 * oneToken;
-        userWallet.transferFundsAndCreateEscrow(USDC, amount);
+        _userCreatesEscrow(amount);
 
         // Broker has no security deposit, so the non-broker fallback duration applies
-        brokerWallet.createOffer(USDC, address(userWallet), 0, 0);
-        userWallet.linkOfferToEscrow(USDC, 0, address(brokerWallet), 0);
+        _brokerOffers(0);
+        _userLinksOffer();
 
         uint256 expectedTimestamp = block.timestamp + escrow.EXPIRATION_DURATION_FOR_NON_BROKERS();
-        userWallet.markFundsAsReceived(USDC, 0);
+        _userMarksFundsReceived();
 
-        vm.stopPrank();
-
-        EscrowStructs.FXEscrow memory escrowData = escrow.getEscrow(USDC, address(userWallet), 0);
+        EscrowStructs.FXEscrow memory escrowData = escrow.getEscrow(USDC, user, 0);
         assertEq(escrowData.expirationTimestamp, expectedTimestamp);
     }
 
     function test_DepositSecurityDeposit() public {
 
-        vm.startPrank(admin);
-
         // -----------------
         // Deposit the security deposit
         // -----------------
 
         uint amount = 500 * oneToken;
-        brokerWallet.depositSecurityDeposit(USDC, amount);
-
-        vm.stopPrank();
+        _brokerDeposits(amount);
 
         // Verify deposit exists
-        EscrowStructs.BrokerDeposit memory brokerDeposit = escrow.getBrokerDeposit(address(brokerWallet));
+        EscrowStructs.BrokerDeposit memory brokerDeposit = escrow.getBrokerDeposit(broker);
 
         assertEq(brokerDeposit.amount, amount);
         assertTrue(brokerDeposit.createdAt > 0);
 
         // Verify funds moved to escrow contract
         assertEq(usdc.balanceOf(address(escrow)), amount);
-        assertEq(usdc.balanceOf(address(brokerWallet)), brokerInitialBalance - amount);
+        assertEq(usdc.balanceOf(broker), brokerInitialBalance - amount);
     }
 
     function test_WithdrawSecurityDeposit() public {
 
-        vm.startPrank(admin);
-
         // -----------------
         // Deposit the security deposit
         // -----------------
 
         uint amount = 500 * oneToken;
-        brokerWallet.depositSecurityDeposit(USDC, amount);
-
-        vm.stopPrank();
+        _brokerDeposits(amount);
 
         // Verify deposit exists
-        EscrowStructs.BrokerDeposit memory brokerDeposit = escrow.getBrokerDeposit(address(brokerWallet));
+        EscrowStructs.BrokerDeposit memory brokerDeposit = escrow.getBrokerDeposit(broker);
 
         assertEq(brokerDeposit.amount, amount);
         assertTrue(brokerDeposit.createdAt > 0);
 
         // Verify funds moved to escrow contract
         assertEq(usdc.balanceOf(address(escrow)), amount);
-        assertEq(usdc.balanceOf(address(brokerWallet)), brokerInitialBalance - amount);
+        assertEq(usdc.balanceOf(broker), brokerInitialBalance - amount);
 
         // -----------------
         // Withdraw the security deposit
         // -----------------
 
-        vm.startPrank(admin);
-
-        brokerWallet.withdrawSecurityDeposit();
+        vm.prank(broker);
+        escrow.withdrawSecurityDeposit();
 
         // Verify funds moved from escrow contract
         assertEq(usdc.balanceOf(address(escrow)), 0);
-        assertEq(usdc.balanceOf(address(brokerWallet)), brokerInitialBalance);
-
-        vm.stopPrank();
+        assertEq(usdc.balanceOf(broker), brokerInitialBalance);
     }
 }
 
 // The Binance-Peg USDC and USDT on BNB Smart Chain
-contract SmartWalletEscrow18DecimalTokenTest is SmartWalletEscrowTest {
+contract EscrowHappyPath18DecimalTokenTest is EscrowHappyPathTest {
     function _tokenDecimals() internal pure override returns (uint8) {
         return 18;
     }
