@@ -21,11 +21,12 @@ All of WireMe's own contracts live under `src/fx-contracts/`, split into two lay
 - `configuration/EscrowConfig.sol` - maps a token symbol (`keccak256("USDC")`, etc.) to its
   ERC20 contract address.
 
-**`smart-wallet/`** - **deprecated**, see [Deprecated: smart-wallet layer](#deprecated-smart-wallet-layer)
-below before touching anything here.
+**`wallet-config/WalletConfig.sol`** - records the escrow and token addresses of a network.
+Nothing on chain reads it; contracts-manager still deploys and stores it because wallet-nexus
+takes the latest row to configure every Openfort wallet.
 
 `src/EscrowStructs.sol` holds the shared structs (`FXEscrow`, `FXEscrowOffer`, `BrokerDeposit`,
-etc.) used across both layers.
+etc.) used by the escrow.
 
 ### Actor model
 
@@ -40,8 +41,8 @@ Every state-changing escrow function is gated by one of three modifiers:
 
 Authorization is a plain address allow-list (`isAuthorizedUser`/`isAuthorizedBroker`) - the
 escrow contract doesn't care what kind of account or contract is calling it, only whether that
-address has been added. That's what makes the smart-wallet deprecation possible: any address the
-backend controls can be authorized directly, with or without a wallet contract in front of it.
+address has been added. That's why the smart-wallet contracts could be removed: any address the
+backend controls, such as an Openfort embedded wallet, is authorized directly.
 
 ## Trade lifecycle
 
@@ -91,21 +92,16 @@ flowchart TD
 
 `test/EscrowLifecycle.t.sol` is organized around this same tree. `createEscrow` /
 `createOfferWithExpiration` / `linkOfferToEscrow` / `markFundsAsReceived` happy paths live in
-`test/SmartWalletEscrow.t.sol`.
+`test/EscrowHappyPath.t.sol`.
 
-## Deprecated: smart-wallet layer
+## Removed: smart-wallet layer
 
-`src/fx-contracts/smart-wallet/` (`AbstractSmartWalletMulti`, `SmartWalletMulti`,
-`SmartWalletMultiStorage`, `WalletConfig`, `ProxySmartWalletMulti`) is deprecated in favor of
-Openfort embedded wallets, but **still in active production use**: `tx-conductor` currently
-routes every escrow operation through a deployed `ProxySmartWalletMulti` instance per
-user/broker instead of calling `FxEscrowMulti` directly. Each file carries an
-`@custom:deprecated` NatSpec notice with the same explanation.
-
-Do not build new features on this layer. It can be removed once `tx-conductor` calls
-`FxEscrowMulti` directly using Openfort-controlled addresses registered via
-`addAuthorizedUser`/`addAuthorizedBroker`, and existing proxy wallets are migrated off - that's
-a backend migration in other repos, not something this repo can do on its own.
+The smart-wallet contracts (`AbstractSmartWalletMulti`, `SmartWalletMulti`, `SmartWalletMultiStorage`
+and `ProxySmartWalletMulti`) used to sit between a user and the escrow. They were removed once
+every trade went through Openfort embedded wallets, which call `FxEscrowMulti` directly after the
+Safe adds them with `addAuthorizedUser`/`addAuthorizedBroker`. The wallets already deployed on
+chain stay where they are, and contracts-manager pins an older revision of this repo that still
+compiles them. `WalletConfig` was kept (see above).
 
 ## Repository layout
 
@@ -189,8 +185,7 @@ everything downstream of that (choosing a network/signer, address bookkeeping in
 secrets-manager key resolution).
 
 `scripts/deploy/` exports one function per contract (`deployEscrowConfig`, `deployFxEscrowMulti`,
-`deployProxyFxEscrowMulti`, `deployWalletConfig`, `deploySmartWalletMulti`,
-`deployProxySmartWalletMulti`), each taking a `HardhatRuntimeEnvironment`, a `Signer`, and
+`deployProxyFxEscrowMulti`, `deployWalletConfig`), each taking a `HardhatRuntimeEnvironment`, a `Signer`, and
 whatever constructor args that contract needs. The point of centralizing these here rather than
 in `contracts-manager`: constructor signatures are hand-duplicated today in
 `contracts-manager/scripts/hardhat-tasks/deploy-and-store-*.ts`, and they drift - as of this
@@ -260,9 +255,8 @@ the task refuses to run against a mainnet chain id (1, 8453, 10, 137, 42161) unl
 `deployments.json` yourself, from the issuers' own documentation. This repo intentionally doesn't
 hardcode them anywhere, because a wrong token address in a deploy tool is a bad failure mode.
 
-`deploy-all` deploys `EscrowConfig`, `FxEscrowMulti` + `ProxyFxEscrowMulti`, `WalletConfig`, and the
-`SmartWalletMulti` implementation, in that order. It does not deploy per-user/broker
-`ProxySmartWalletMulti` or `ProxyFxEscrowMulti` instances beyond the first - those are deployed
+`deploy-all` deploys `EscrowConfig`, `FxEscrowMulti` + `ProxyFxEscrowMulti`, and `WalletConfig`, in
+that order. It does not deploy `ProxyFxEscrowMulti` instances beyond the first - those are deployed
 individually elsewhere. Token addresses come from `deployments.json`, or from
 `USDC_ERC20_ADDRESS`/`USDT_ERC20_ADDRESS` if you want to override what's recorded. See
 `.env.example` for the rest - `base` spends real funds, so `BASE_PRIVATE_KEY_1`/`_2` are

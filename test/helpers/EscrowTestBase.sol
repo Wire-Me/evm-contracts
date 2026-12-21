@@ -3,8 +3,6 @@ pragma solidity ^0.8.30;
 
 import "../../src/fx-contracts/fx-escrow/FxEscrowMulti.sol";
 import "../../src/fx-contracts/fx-escrow/proxy/ProxyFxEscrowMulti.sol";
-import "../../src/fx-contracts/smart-wallet/SmartWalletMulti.sol";
-import "../../src/fx-contracts/smart-wallet/proxy/ProxySmartWalletMulti.sol";
 
 import "../../src/test-tokens/TestStablecoin.sol";
 import "../../lib/forge-std/src/Test.sol";
@@ -19,9 +17,11 @@ function newTestUsdc(uint8 decimals_) returns (TestStablecoin) {
     return new TestStablecoin("Test USD Coin", "USDC", decimals_);
 }
 
-/// @notice Shared deployment/setup for escrow + smart-wallet test suites. Deploys one escrow
-/// proxy, one user wallet, and one broker wallet, all driven by `admin` (who is also the
-/// authorized EOA on each wallet, mirroring how the real backend relayer operates today).
+/// @notice Shared deployment/setup for the escrow test suites. Deploys one escrow proxy whose
+/// admin is `admin` (standing in for the Safe), plus one authorized user (the seller) and one
+/// authorized broker. Both are plain accounts, as embedded (Openfort) wallets are in production:
+/// they call the escrow themselves, so a test acts as them with `vm.prank`, or with the helpers
+/// below for the steps every suite repeats.
 abstract contract EscrowTestBase is Test {
     uint internal oneToken;
     uint internal brokerInitialBalance;
@@ -31,6 +31,8 @@ abstract contract EscrowTestBase is Test {
     bytes32 internal constant NATIVE = keccak256("NATIVE");
 
     address internal admin = address(1);
+    address internal user = makeAddr("user");
+    address internal broker = makeAddr("broker");
 
     TestStablecoin internal usdc;
 
@@ -38,13 +40,7 @@ abstract contract EscrowTestBase is Test {
     ProxyFxEscrowMulti internal escrowProxy;
     FxEscrowMulti internal escrow;
 
-    SmartWalletMulti internal walletImpl;
-    ProxySmartWalletMulti internal walletProxy;
-    SmartWalletMulti internal userWallet;
-    SmartWalletMulti internal brokerWallet;
-
     EscrowConfig internal escrowConfig;
-    WalletConfig internal walletConfig;
 
     /// USDC and USDT have 6 decimals on Base, Ethereum and Sepolia, and 18 on BNB Smart Chain. A
     /// suite overrides this to run against the other.
@@ -85,48 +81,53 @@ abstract contract EscrowTestBase is Test {
         escrow = FxEscrowMulti(payable(address(escrowProxy)));
 
         // -----------------
-        // Deploy User Wallet
+        // Authorize the user and the broker
         // -----------------
-        walletConfig = new WalletConfig(
-            address(escrow),
-            address(usdc),
-            address(usdc) // using USDC for both for test simplicity
-        );
-
-        walletImpl = new SmartWalletMulti();
-
-        walletProxy = new ProxySmartWalletMulti(
-            address(walletImpl),
-            admin,
-            address(walletConfig)
-        );
-
-        userWallet = SmartWalletMulti(payable(address(walletProxy)));
-
-        // Authorize wallet in escrow
-        escrow.addAuthorizedUser(address(userWallet));
-
-        // -----------------
-        // Deploy Broker Wallet
-        // -----------------
-
-        walletImpl = new SmartWalletMulti();
-
-        walletProxy = new ProxySmartWalletMulti(
-            address(walletImpl),
-            admin,
-            address(walletConfig)
-        );
-
-        brokerWallet = SmartWalletMulti(payable(address(walletProxy)));
-
-        // Authorize wallet in escrow
-        escrow.addAuthorizedBroker(address(brokerWallet));
+        escrow.addAuthorizedUser(user);
+        escrow.addAuthorizedBroker(broker);
 
         vm.stopPrank();
 
-        // Mint USDC to wallet
-        usdc.mint(address(userWallet), userInitialBalance);
-        usdc.mint(address(brokerWallet), brokerInitialBalance);
+        usdc.mint(user, userInitialBalance);
+        usdc.mint(broker, brokerInitialBalance);
+    }
+
+    // -----------------
+    // Steps most suites repeat. Each one acts as the account itself, so none can be called
+    // inside a vm.startPrank block.
+    // -----------------
+
+    /// @dev The user deposits `amount` of USDC into a new escrow (the escrow pulls it with transferFrom).
+    function _userCreatesEscrow(uint amount) internal {
+        vm.startPrank(user);
+        usdc.approve(address(escrow), amount);
+        escrow.createEscrow(USDC, amount);
+        vm.stopPrank();
+    }
+
+    /// @dev The broker offers on the user's escrow 0.
+    function _brokerOffers(uint feeBasisPoints) internal {
+        vm.prank(broker);
+        escrow.createOffer(USDC, user, 0, feeBasisPoints);
+    }
+
+    /// @dev The user commits to the broker's offer 0 on escrow 0.
+    function _userLinksOffer() internal {
+        vm.prank(user);
+        escrow.linkOfferToEscrow(USDC, 0, broker, 0);
+    }
+
+    /// @dev The user confirms the buyer's fiat payment on escrow 0.
+    function _userMarksFundsReceived() internal {
+        vm.prank(user);
+        escrow.markFundsAsReceived(USDC, 0);
+    }
+
+    /// @dev The broker deposits `amount` of USDC as its security deposit.
+    function _brokerDeposits(uint amount) internal {
+        vm.startPrank(broker);
+        usdc.approve(address(escrow), amount);
+        escrow.upsertSecurityDeposit(USDC, amount);
+        vm.stopPrank();
     }
 }

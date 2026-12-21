@@ -7,9 +7,9 @@ export interface DeployWalletConfigParams {
   usdtErc20Address: string;
 }
 
-/// Deploys WalletConfig - tells a SmartWalletMulti proxy which escrow contract and ERC20
-/// tokens it should use. Deploy the escrow (ProxyFxEscrowMulti) first; its address is a
-/// constructor arg here.
+/// Deploys WalletConfig - records which escrow contract and ERC20 tokens a network uses, for
+/// wallet-nexus's embedded wallet configuration. Deploy the escrow (ProxyFxEscrowMulti) first;
+/// its address is a constructor arg here.
 export async function deployWalletConfig(
   hre: HardhatRuntimeEnvironment,
   signer: HardhatEthersSigner,

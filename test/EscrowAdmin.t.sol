@@ -39,11 +39,11 @@ contract EscrowAdminTest is EscrowTestBase {
 
     function test_RemovedUser_CannotCreateEscrow() public {
         vm.prank(admin);
-        escrow.removeAuthorizedUser(address(userWallet));
+        escrow.removeAuthorizedUser(user);
 
-        vm.prank(admin);
+        vm.prank(user);
         vm.expectRevert("Sender is not an authorized user wallet");
-        userWallet.transferFundsAndCreateEscrow(USDC, AMOUNT);
+        escrow.createEscrow(USDC, AMOUNT);
     }
 
     // -----------------
@@ -76,13 +76,14 @@ contract EscrowAdminTest is EscrowTestBase {
     }
 
     function test_RemovedBroker_CannotCreateOffer() public {
-        vm.startPrank(admin);
-        userWallet.transferFundsAndCreateEscrow(USDC, AMOUNT);
-        escrow.removeAuthorizedBroker(address(brokerWallet));
+        _userCreatesEscrow(AMOUNT);
 
+        vm.prank(admin);
+        escrow.removeAuthorizedBroker(broker);
+
+        vm.prank(broker);
         vm.expectRevert("Sender is not an authorized broker wallet");
-        brokerWallet.createOffer(USDC, address(userWallet), 0, 0);
-        vm.stopPrank();
+        escrow.createOffer(USDC, user, 0, 0);
     }
 
     // -----------------
@@ -92,18 +93,16 @@ contract EscrowAdminTest is EscrowTestBase {
     function test_WithdrawFees_TransfersAccumulatedFeesAndResetsBalance() public {
         uint feeBasisPoints = 100; // 1%
 
-        vm.startPrank(admin);
-        userWallet.transferFundsAndCreateEscrow(USDC, AMOUNT);
-        brokerWallet.createOffer(USDC, address(userWallet), 0, feeBasisPoints);
-        userWallet.linkOfferToEscrow(USDC, 0, address(brokerWallet), 0);
-        userWallet.markFundsAsReceived(USDC, 0);
-        vm.stopPrank();
+        _userCreatesEscrow(AMOUNT);
+        _brokerOffers(feeBasisPoints);
+        _userLinksOffer();
+        _userMarksFundsReceived();
 
-        EscrowStructs.FXEscrow memory escrowData = escrow.getEscrow(USDC, address(userWallet), 0);
+        EscrowStructs.FXEscrow memory escrowData = escrow.getEscrow(USDC, user, 0);
         vm.warp(escrowData.expirationTimestamp);
 
-        vm.prank(admin);
-        brokerWallet.withdrawEscrowAfterCompletion(USDC, address(userWallet), 0);
+        vm.prank(broker);
+        escrow.withdrawEscrowAfterCompletion(USDC, user, 0);
 
         uint expectedFee = (AMOUNT * feeBasisPoints) / 10000;
         assertEq(escrow.getPlatformFeeBalance(USDC), expectedFee);
@@ -127,16 +126,14 @@ contract EscrowAdminTest is EscrowTestBase {
     // -----------------
 
     function test_RemoveOngoingBrokerOffers_RemovesEntry() public {
-        vm.startPrank(admin);
-        userWallet.transferFundsAndCreateEscrow(USDC, AMOUNT);
-        brokerWallet.createOffer(USDC, address(userWallet), 0, 0);
-        vm.stopPrank();
+        _userCreatesEscrow(AMOUNT);
+        _brokerOffers(0);
 
-        assertEq(escrow.getOngoingBrokerOffers(address(brokerWallet)).length, 1);
+        assertEq(escrow.getOngoingBrokerOffers(broker).length, 1);
 
         EscrowStructs.RemoveOngoingBrokerOfferParam[] memory toRemove = new EscrowStructs.RemoveOngoingBrokerOfferParam[](1);
         toRemove[0] = EscrowStructs.RemoveOngoingBrokerOfferParam({
-            brokerAccount: address(brokerWallet),
+            brokerAccount: broker,
             offerIndex: 0,
             token: USDC
         });
@@ -144,7 +141,7 @@ contract EscrowAdminTest is EscrowTestBase {
         vm.prank(admin);
         escrow.removeOngoingBrokerOffers(toRemove);
 
-        assertEq(escrow.getOngoingBrokerOffers(address(brokerWallet)).length, 0);
+        assertEq(escrow.getOngoingBrokerOffers(broker).length, 0);
     }
 
     // -----------------
